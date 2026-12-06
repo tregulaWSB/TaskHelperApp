@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Task Helper</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Task Helper</h1>
+        <div class="subtitle">Twoje pomysły. Twoje zadania. Twoje notatki.</div>
+      </div>
+      <div class="header-actions">
+        <button class="manage-button" id="manageNotesButton" type="button">
+          Zarządzaj notatkami
+        </button>
+        <button class="add-button" id="addNoteButton" type="button">
+          + Nowa notatka
+        </button>
+      </div>
+    </header>
+
+    <p class="toolbar-hint">
+      Kliknij "Nowa notatka" by utworzyć nową notatkę. Wyświetlaj listę notatek
+      przez "Zarządzaj notatkami"
+    </p>
+
+    <div class="board-viewport" id="boardViewport">
+      <div class="notes-board" id="notesBoard"></div>
+    </div>
+  </body>
+</html>
