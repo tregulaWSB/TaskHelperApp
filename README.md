@@ -24,7 +24,8 @@ Aplikacja działa pod adresem http://127.0.0.1:5000.
 ```text
 TaskHelperApp/
 ├── src/
-│   └── app.py
+│   ├── app.py
+    └── routes.py
 ├── requirements.txt
 └── static/
     ├── index.html
