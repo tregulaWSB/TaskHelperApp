@@ -68,6 +68,166 @@ button {
   height: 1200px;
 }
 
+.note {
+  user-select: none;
+  -webkit-user-select: none;
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  width: 280px;
+  min-height: 215px;
+  padding: 17px;
+  border-radius: 5px;
+  background: var(--note-color, #fff1a8);
+  box-shadow: 2px 5px 14px rgba(0, 0, 0, 0.17);
+  transition:
+    box-shadow 0.15s,
+    opacity 0.15s;
+  overflow-wrap: anywhere;
+}
+
+.note-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-height: 27px;
+  margin-bottom: 8px;
+}
+
+.note-title-row {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.note-title-row .note-title {
+  display: block;
+  width: 100%;
+}
+
+.note-title {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: 19px;
+  font-weight: 700;
+  outline: none;
+  color: #292929;
+}
+
+.delete-note {
+  background: transparent;
+  color: #666;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 20px;
+  line-height: 1;
+}
+.delete-note:hover {
+  color: #c22;
+}
+
+.note input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.note-text {
+  display: block;
+  width: 100%;
+  min-height: 100px;
+  padding: 8px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 14px;
+  color: #333;
+}
+
+.empty {
+  position: absolute;
+  top: 65px;
+  left: 30px;
+  color: #888;
+  font-size: 15px;
+}
+
+.note-manager[hidden] {
+  display: none;
+}
+.note-manager {
+  background: #fff;
+  border: 1px solid #d4d6dc;
+  border-radius: 10px;
+  padding: 14px;
+  margin: 12px 0;
+  max-height: 260px;
+  overflow: auto;
+}
+.note-manager h2 {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+.note-manager p {
+  font-size: 13px;
+  color: #666;
+  margin: 0 0 10px;
+}
+.manager-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 4px;
+  border-top: 1px solid #eee;
+}
+.manager-note-row span {
+  overflow-wrap: anywhere;
+}
+.manager-note-row button {
+  padding: 6px 12px;
+  background: #fee2e2;
+  color: #9b1c1c;
+  border-radius: 5px;
+}
+.note-manager {
+  border: 0;
+  border-radius: 12px;
+  padding: 22px;
+  width: min(520px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  box-shadow: 0 12px 50px #0004;
+}
+.note-manager::backdrop {
+  background: #0007;
+}
+
+.manager-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.manager-heading h2 {
+  margin: 0;
+}
+.manager-heading button {
+  cursor: pointer;
+  padding: 7px 12px;
+}
+.manager-note-id {
+  color: #777;
+  font-size: 11px;
+  margin-left: auto;
+  margin-right: 12px;
+}
+
 @media (max-width: 600px) {
   body {
     padding: 15px;
