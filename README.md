@@ -25,7 +25,8 @@ Aplikacja działa pod adresem http://127.0.0.1:5000.
 TaskHelperApp/
 ├── src/
 │   ├── app.py
-    └── routes.py
+│   ├── routes.py
+│   └── storage.py
 ├── requirements.txt
 └── static/
     ├── index.html
