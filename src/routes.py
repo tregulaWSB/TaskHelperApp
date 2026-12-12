@@ -11,6 +11,7 @@ Model notatki (JSON):
 }
 """
 from copy import deepcopy
+import math
 import re
 import threading
 import uuid
@@ -22,8 +23,9 @@ api = Blueprint("api", __name__, url_prefix="/api")
 DEFAULT_TITLE = "Nowa notatka"
 DEFAULT_COLOR_HEX = "#fff1a8"
 HEX_COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
-ALLOWED_CREATE_FIELDS = {"title", "content", "color_hex"}
-ALLOWED_UPDATE_FIELDS = {"title", "content", "color_hex"}
+ALLOWED_CREATE_FIELDS = {"title", "content", "color_hex", "x", "y", "z_index", "z"}
+ALLOWED_UPDATE_FIELDS = {"title", "content", "color_hex", "x", "y", "z_index", "z"}
+ALLOWED_LAYER_FIELDS = {"direction", "action", "delta", "step", "change"}
 
 # Przechowywanie notatek w pamięci serwera (trwały zapis do pliku JSON w kolejnym zadaniu)
 _notes: list[dict] = []
@@ -84,6 +86,81 @@ def _validate_color_hex(value) -> tuple[str | None, str | None]:
     return value, None
 
 
+def _validate_coordinate(value, field_name: str) -> tuple[int | None, str | None]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None, f"Field '{field_name}' must be a finite number"
+    if value < 0:
+        return None, f"Field '{field_name}' must be greater than or equal to 0"
+    return int(round(value)), None
+
+
+def _validate_z_index(value, field_name: str = "z_index") -> tuple[int | None, str | None]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None, f"Field '{field_name}' must be an integer"
+    if value < 1:
+        return None, f"Field '{field_name}' must be greater than or equal to 1"
+    return value, None
+
+
+def _extract_z_index(data: dict) -> tuple[bool, int | None, str | None]:
+    has_z_index = "z_index" in data
+    has_z = "z" in data
+    if not has_z_index and not has_z:
+        return False, None, None
+
+    z_index_val = None
+    if has_z_index:
+        z_index_val, error = _validate_z_index(data["z_index"], "z_index")
+        if error:
+            return True, None, error
+
+    z_val = None
+    if has_z:
+        z_val, error = _validate_z_index(data["z"], "z")
+        if error:
+            return True, None, error
+
+    if has_z_index and has_z and z_index_val != z_val:
+        return True, None, "Fields 'z_index' and 'z' have conflicting values"
+
+    return True, z_index_val if has_z_index else z_val, None
+
+
+def _parse_layer_delta(data: dict) -> tuple[int | None, str | None]:
+    if data:
+        unknown_fields = set(data.keys()) - ALLOWED_LAYER_FIELDS
+        if unknown_fields:
+            return None, f"Unsupported fields: {', '.join(sorted(unknown_fields))}"
+        if len(data) != 1:
+            return None, "Provide exactly one layer change parameter"
+
+        key, value = next(iter(data.items()))
+        if key in ("direction", "action"):
+            if not isinstance(value, str):
+                return None, f"Field '{key}' must be 'up' or 'down'"
+            normalized = value.strip().lower()
+            if normalized in ("up", "forward"):
+                return 1, None
+            if normalized in ("down", "backward"):
+                return -1, None
+            return None, f"Field '{key}' must be 'up' or 'down'"
+
+        if isinstance(value, bool) or not isinstance(value, int) or value not in (1, -1):
+            return None, f"Field '{key}' must be 1 or -1"
+        return value, None
+
+    query_direction = request.args.get("direction")
+    if query_direction is not None:
+        normalized = query_direction.strip().lower()
+        if normalized in ("up", "forward"):
+            return 1, None
+        if normalized in ("down", "backward"):
+            return -1, None
+        return None, "Query parameter 'direction' must be 'up' or 'down'"
+
+    return None, "Missing layer change direction ('up' or 'down')"
+
+
 # Endpoints
 
 @api.get("/notes")
@@ -122,17 +199,37 @@ def create_note():
         if error:
             return bad_request(error)
 
+    x = 0
+    if "x" in data:
+        x, error = _validate_coordinate(data["x"], "x")
+        if error:
+            return bad_request(error)
+
+    y = 0
+    if "y" in data:
+        y, error = _validate_coordinate(data["y"], "y")
+        if error:
+            return bad_request(error)
+
+    has_z, explicit_z, error = _extract_z_index(data)
+    if error:
+        return bad_request(error)
+
     with _notes_lock:
-        next_z = max((item["z_index"] for item in _notes), default=0) + 1
+        z_index = (
+            explicit_z
+            if has_z
+            else max((item["z_index"] for item in _notes), default=0) + 1
+        )
         note = {
             "id": str(uuid.uuid4()),
             "title": title,
             "content": content,
             "color_hex": color_hex,
             "tasks": [],
-            "x": 0,
-            "y": 0,
-            "z_index": next_z,
+            "x": x,
+            "y": y,
+            "z_index": z_index,
         }
         _notes.append(note)
         return jsonify(deepcopy(note)), 201
@@ -140,7 +237,7 @@ def create_note():
 
 @api.patch("/notes/<note_id>")
 def update_note(note_id):
-    """Edytuje notatkę o danym ID (title, content, color_hex). Oczekiwane: 200 lub 404."""
+    """Edytuje notatkę o danym ID (title, content, color_hex, x, y, z_index). Oczekiwane: 200 lub 404."""
     data, error = _parse_json_object(allow_empty=False)
     if error:
         return bad_request(error)
@@ -176,6 +273,24 @@ def update_note(note_id):
                 return bad_request(error)
             updates["color_hex"] = color_hex
 
+        if "x" in data:
+            x, error = _validate_coordinate(data["x"], "x")
+            if error:
+                return bad_request(error)
+            updates["x"] = x
+
+        if "y" in data:
+            y, error = _validate_coordinate(data["y"], "y")
+            if error:
+                return bad_request(error)
+            updates["y"] = y
+
+        has_z, z_index, error = _extract_z_index(data)
+        if error:
+            return bad_request(error)
+        if has_z:
+            updates["z_index"] = z_index
+
         _notes[index].update(updates)
         return jsonify(deepcopy(_notes[index])), 200
 
@@ -200,8 +315,22 @@ def copy_note(note_id):
 
 @api.post("/notes/<note_id>/layer")
 def change_note_layer(note_id):
-    """Zmienia warstwę notatki o 1. Oczekiwane: 200 lub 404."""
-    return not_implemented()
+    """Zmienia warstwę notatki o 1 w górę lub w dół. Oczekiwane: 200 lub 404."""
+    data, error = _parse_json_object(allow_empty=True)
+    if error:
+        return bad_request(error)
+
+    with _notes_lock:
+        index = _find_note_index(note_id)
+        if index is None:
+            return not_found()
+
+        delta, error = _parse_layer_delta(data)
+        if error:
+            return bad_request(error)
+
+        _notes[index]["z_index"] = max(1, _notes[index]["z_index"] + delta)
+        return jsonify(deepcopy(_notes[index])), 200
 
 
 @api.post("/notes/<note_id>/tasks")
