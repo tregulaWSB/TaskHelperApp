@@ -21,6 +21,7 @@ def load_notes():
     for index, note in enumerate(notes):
         note.setdefault("color_hex", DEFAULT_COLOR)
         note.setdefault("tasks", [])
+        note.setdefault("content", "")
         note.setdefault("x", 25 + (index % 3) * 310)
         note.setdefault("y", 25 + (index // 3) * 270)
         note.setdefault("z_index", index + 1)
