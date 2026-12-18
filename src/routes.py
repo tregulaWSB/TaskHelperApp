@@ -37,6 +37,13 @@ def not_implemented():
     return jsonify({"error": "Not implemented yet"}), 501
 
 
+def parse_int(value, minimum):
+    """Zwraca liczbę całkowitą >= minimum albo None, jeśli wartość jest nieprawidłowa."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value >= minimum else None
+
+
 # Endpoints
 
 @api.get("/notes")
@@ -75,19 +82,36 @@ def create_note():
 @api.patch("/notes/<note_id>")
 @serialized_mutation
 def update_note(note_id):
-    """Edytuje tytuł notatki o danym ID. Body: title. Oczekiwane: 200, 400 lub 404."""
+    """Edytuje notatkę o danym ID (title, x, y, z_index). Oczekiwane: 200, 400 lub 404."""
     notes = load_notes()
     note = find_note(notes, note_id)
     if note is None:
         return jsonify({"error": "Note not found"}), 404
 
     data = request.get_json(silent=True) or {}
-    title = data.get("title")
+    updates = {}
 
-    if not isinstance(title, str) or not title.strip():
-        return jsonify({"error": "Field 'title' must be a non-empty string"}), 400
+    if "title" in data:
+        title = data["title"]
+        if not isinstance(title, str) or not title.strip():
+            return jsonify({"error": "Field 'title' must be a non-empty string"}), 400
+        updates["title"] = title.strip()
 
-    note["title"] = title.strip()
+    for field, minimum in (("x", 0), ("y", 0), ("z_index", 1)):
+        if field in data:
+            value = parse_int(data[field], minimum)
+            if value is None:
+                return jsonify(
+                    {"error": f"Field '{field}' must be an integer >= {minimum}"}
+                ), 400
+            updates[field] = value
+
+    if not updates:
+        return jsonify(
+            {"error": "No editable fields provided (title, x, y, z_index)"}
+        ), 400
+
+    note.update(updates)
     save_notes(notes)
     return jsonify(note), 200
 
@@ -113,9 +137,31 @@ def copy_note(note_id):
 
 
 @api.post("/notes/<note_id>/layer")
+@serialized_mutation
 def change_note_layer(note_id):
-    """Zmienia warstwę notatki o 1. Oczekiwane: 200 lub 404."""
-    return not_implemented()
+    """Zmienia warstwę notatki o 1. Body: {"direction": "front"|"back"}. Oczekiwane: 200, 400 lub 404."""
+    notes = load_notes()
+    note = find_note(notes, note_id)
+    if note is None:
+        return jsonify({"error": "Note not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    direction = data.get("direction")
+    if direction not in ("front", "back"):
+        return jsonify({"error": "Direction must be 'front' or 'back'"}), 400
+
+    ordered = sorted(notes, key=lambda item: int(item.get("z_index", 0)))
+    current = next(i for i, item in enumerate(ordered) if item["id"] == note["id"])
+
+    other = current + 1 if direction == "front" else current - 1
+    if 0 <= other < len(ordered):
+        ordered[current], ordered[other] = ordered[other], ordered[current]
+
+    for position, item in enumerate(ordered, start=1):
+        item["z_index"] = position
+
+    save_notes(notes)
+    return jsonify({"success": True, "z_index": note["z_index"]}), 200
 
 
 @api.post("/notes/<note_id>/tasks")
