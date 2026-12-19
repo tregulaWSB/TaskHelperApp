@@ -4,6 +4,7 @@ Model notatki (JSON):
 {
     "id": "uuid",
     "title": "string",
+    "content": "string",
     "color_hex": "#RRGGBB",
     "tasks": [{"id": "uuid", "text": "string", "completed": false}],
     "x": 0, "y": 0, "z_index": 1
@@ -57,20 +58,26 @@ def get_notes():
 @api.post("/notes")
 @serialized_mutation
 def create_note():
-    """Tworzy nową notatkę. Body (opcjonalne): title. Oczekiwane: 201."""
+    """Tworzy nową notatkę. Body (opcjonalne): title, x, y. Oczekiwane: 201 lub 400."""
     notes = load_notes()
     data = request.get_json(silent=True) or {}
 
     title = data.get("title", DEFAULT_TITLE)
     title = title.strip() if isinstance(title, str) else ""
 
+    x = parse_int(data.get("x", 25), 0)
+    y = parse_int(data.get("y", 25), 0)
+    if x is None or y is None:
+        return jsonify({"error": "Fields 'x' and 'y' must be integers >= 0"}), 400
+
     note = {
         "id": str(uuid.uuid4()),
         "title": title or DEFAULT_TITLE,
+        "content": "",
         "color_hex": DEFAULT_COLOR,
         "tasks": [],
-        "x": 25,
-        "y": 25,
+        "x": x,
+        "y": y,
         "z_index": next_z_index(notes),
     }
 
@@ -82,7 +89,7 @@ def create_note():
 @api.patch("/notes/<note_id>")
 @serialized_mutation
 def update_note(note_id):
-    """Edytuje notatkę o danym ID (title, x, y, z_index). Oczekiwane: 200, 400 lub 404."""
+    """Edytuje notatkę o danym ID (title, content, x, y, z_index). Oczekiwane: 200, 400 lub 404."""
     notes = load_notes()
     note = find_note(notes, note_id)
     if note is None:
@@ -97,6 +104,11 @@ def update_note(note_id):
             return jsonify({"error": "Field 'title' must be a non-empty string"}), 400
         updates["title"] = title.strip()
 
+    if "content" in data:
+        if not isinstance(data["content"], str):
+            return jsonify({"error": "Field 'content' must be a string"}), 400
+        updates["content"] = data["content"]
+
     for field, minimum in (("x", 0), ("y", 0), ("z_index", 1)):
         if field in data:
             value = parse_int(data[field], minimum)
@@ -108,7 +120,7 @@ def update_note(note_id):
 
     if not updates:
         return jsonify(
-            {"error": "No editable fields provided (title, x, y, z_index)"}
+            {"error": "No editable fields provided (title, content, x, y, z_index)"}
         ), 400
 
     note.update(updates)

@@ -1,3 +1,4 @@
+const API = "/api/notes";
 const board = document.getElementById("notesBoard");
 
 const DEFAULT_TITLE = "Nowa notatka";
@@ -7,11 +8,25 @@ const NOTE_STEP_X = 320;
 const NOTE_STEP_Y = 300;
 const DRAG_THRESHOLD = 5;
 
-// Zapisywanie notatek w pamięci przeglądarki
 let notes = [];
-let nextNoteId = 1;
-let nextZIndex = 1;
 let activeDrag = null;
+let creatingNote = false;
+
+async function api(url, method = "GET", data = null) {
+  const options = { method, headers: {} };
+
+  if (data !== null) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(data);
+  }
+
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    throw new Error("API error: " + response.status);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
 
 function updateBoardSize(items) {
   const maxX = Math.max(1200, ...items.map((n) => (n.x || 0) + 420));
@@ -36,52 +51,50 @@ function getFreeNotePosition() {
   }
 }
 
-function deleteNoteById(noteId) {
-  notes = notes.filter((item) => item.id !== String(noteId));
-}
-
-// Przenosi notatkę na wierzch bez ponownego renderowania
 function bringNoteToFront(card, note) {
-  const others = Math.max(
+  const maxZ = Math.max(
     0,
-    ...notes.filter((item) => item !== note).map((item) => item.z_index || 1),
+    ...[...board.querySelectorAll(".note")].map((el) =>
+      Number(el.style.zIndex || 1),
+    ),
   );
 
-  if ((note.z_index || 1) > others) return note.z_index || 1;
-
-  const nextZ = others + 1;
-  note.z_index = nextZ;
+  const nextZ = maxZ + 1;
   card.style.zIndex = nextZ;
-  nextZIndex = Math.max(nextZIndex, nextZ + 1);
+  note.z_index = nextZ;
+
+  // Zapis w tle, aby nie opóźniać obsługi przeciągania
+  api(`${API}/${encodeURIComponent(note.id)}`, "PATCH", {
+    z_index: nextZ,
+  }).catch((error) =>
+    console.error("Nie udało się zapisać warstwy notatki:", error),
+  );
+
   return nextZ;
 }
 
-// Zmiana warstwy o jeden krok, stos jest normalizowany
-function changeLayer(noteId, direction) {
-  const ordered = [...notes].sort(
-    (a, b) => (a.z_index || 0) - (b.z_index || 0),
-  );
-  const currentIndex = ordered.findIndex((item) => item.id === String(noteId));
-  if (currentIndex === -1) return;
+async function deleteNoteById(noteId) {
+  const encodedId = encodeURIComponent(String(noteId));
+  const result = await api(`${API}/${encodedId}`, "DELETE");
 
-  const otherIndex =
-    direction === "front" ? currentIndex + 1 : currentIndex - 1;
-  if (otherIndex >= 0 && otherIndex < ordered.length) {
-    [ordered[currentIndex], ordered[otherIndex]] = [
-      ordered[otherIndex],
-      ordered[currentIndex],
-    ];
+  if (
+    !result ||
+    result.success !== true ||
+    String(result.deleted_id) !== String(noteId)
+  ) {
+    throw new Error("Serwer nie potwierdził usunięcia notatki.");
   }
 
-  ordered.forEach((item, index) => {
-    item.z_index = index + 1;
-  });
-  nextZIndex = ordered.length + 1;
+  const remainingNotes = await api(API);
+  if (remainingNotes.some((item) => String(item.id) === String(noteId))) {
+    throw new Error("Notatka nadal istnieje na serwerze po usunięciu.");
+  }
 
-  renderNotes();
+  return result;
 }
 
-function renderNotes() {
+async function loadNotes() {
+  notes = await api(API);
   board.innerHTML = "";
 
   if (notes.length === 0) {
@@ -110,32 +123,18 @@ function renderNotes() {
     title.className = "note-title";
     title.value = note.title || "";
     title.placeholder = "Tytuł notatki...";
-    title.title = "Kliknij dwukrotnie, aby zmienić tytuł";
-    title.readOnly = true;
 
-    const finishTitleEdit = (save) => {
-      if (title.readOnly) return;
-      if (save) note.title = title.value.trim() || DEFAULT_TITLE;
-      title.value = note.title;
-      title.readOnly = true;
-    };
+    title.addEventListener("change", async () => {
+      const newTitle = title.value.trim() || DEFAULT_TITLE;
+      title.value = newTitle;
+      if (newTitle === note.title) return;
 
-    title.addEventListener("dblclick", () => {
-      title.readOnly = false;
-      title.focus();
-      title.select();
-    });
-    title.addEventListener("blur", () => {
-      finishTitleEdit(true);
-      const dialog = document.getElementById("noteManagerDialog");
-      if (dialog?.open) refreshNoteManager();
-    });
-    title.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        title.blur();
-      } else if (event.key === "Escape") {
-        finishTitleEdit(false);
-        title.blur();
+      try {
+        await api(`${API}/${note.id}`, "PATCH", { title: newTitle });
+        note.title = newTitle;
+      } catch (error) {
+        console.error("Nie udało się zapisać tytułu:", error);
+        title.value = note.title;
       }
     });
 
@@ -167,15 +166,11 @@ function renderNotes() {
     deleteButton.title = "Usuń notatkę";
     deleteButton.setAttribute("aria-label", "Usuń notatkę");
 
-    const resetDeleteButton = () => {
-      deleteButton.dataset.confirmDelete = "";
-      deleteButton.textContent = "×";
-      deleteButton.title = "Usuń notatkę";
-    };
-
-    deleteButton.addEventListener("click", (event) => {
+    deleteButton.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
+
+      if (deleteButton.disabled) return;
 
       if (deleteButton.dataset.confirmDelete !== "yes") {
         deleteButton.dataset.confirmDelete = "yes";
@@ -184,12 +179,20 @@ function renderNotes() {
         return;
       }
 
-      deleteNoteById(note.id);
-      renderNotes();
-      const dialog = document.getElementById("noteManagerDialog");
-      if (dialog?.open) refreshNoteManager();
+      deleteButton.disabled = true;
+      try {
+        await deleteNoteById(note.id);
+        await loadNotes();
+        const managerDialog = document.getElementById("noteManagerDialog");
+        if (managerDialog?.open) await refreshNoteManager();
+      } catch (error) {
+        console.error(`Nie udało się usunąć notatki ${note.id}:`, error);
+        deleteButton.disabled = false;
+        deleteButton.dataset.confirmDelete = "";
+        deleteButton.textContent = "×";
+        deleteButton.title = "Usuń notatkę";
+      }
     });
-    deleteButton.addEventListener("blur", resetDeleteButton);
 
     header.append(layerControls, deleteButton);
     card.appendChild(header);
@@ -203,8 +206,13 @@ function renderNotes() {
     text.className = "note-text";
     text.value = note.content || "";
     text.placeholder = "Wpisz treść notatki...";
-    text.addEventListener("input", () => {
-      note.content = text.value;
+    text.addEventListener("change", async () => {
+      try {
+        await api(`${API}/${note.id}`, "PATCH", { content: text.value });
+        note.content = text.value;
+      } catch (error) {
+        console.error("Nie udało się zapisać treści notatki:", error);
+      }
     });
     card.appendChild(text);
 
@@ -240,6 +248,7 @@ function startDrag(event, card, note, selectedZIndex) {
   const scaleY = boardRect.height / board.offsetHeight || 1;
 
   const dragState = {
+    card,
     pointerId: event.pointerId,
     startClientX: event.clientX,
     startClientY: event.clientY,
@@ -286,6 +295,7 @@ function startDrag(event, card, note, selectedZIndex) {
 
     moveEvent.preventDefault();
 
+    // Podczas przeciągania używamy transform, aby uniknąć przeliczania układu
     dragState.dx = delta.x;
     dragState.dy = delta.y;
     card.style.transform = `translate3d(${delta.x}px, ${delta.y}px, 0)`;
@@ -300,7 +310,7 @@ function startDrag(event, card, note, selectedZIndex) {
     activeDrag = null;
   };
 
-  const onUp = (upEvent) => {
+  const onUp = async (upEvent) => {
     if (activeDrag !== dragState || upEvent.pointerId !== dragState.pointerId)
       return;
 
@@ -311,13 +321,24 @@ function startDrag(event, card, note, selectedZIndex) {
     if (moved) {
       card.style.left = x + "px";
       card.style.top = y + "px";
-      note.x = x;
-      note.y = y;
-      note.z_index = dragState.finalZIndex;
-      updateBoardSize(notes);
     }
 
     cleanup();
+
+    if (moved) {
+      try {
+        await api(`${API}/${note.id}`, "PATCH", {
+          x,
+          y,
+          z_index: dragState.finalZIndex || Number(card.style.zIndex || 1),
+        });
+        note.x = x;
+        note.y = y;
+        updateBoardSize(notes);
+      } catch (error) {
+        console.error("Nie udało się zapisać pozycji notatki:", error);
+      }
+    }
   };
 
   const onCancel = (cancelEvent) => {
@@ -327,6 +348,7 @@ function startDrag(event, card, note, selectedZIndex) {
     )
       return;
     cleanup();
+    // Transform jest czyszczony bez zmiany, więc notatka wraca na poprzednie miejsce
   };
 
   window.addEventListener("pointermove", onMove);
@@ -334,41 +356,52 @@ function startDrag(event, card, note, selectedZIndex) {
   window.addEventListener("pointercancel", onCancel);
 }
 
-function createNote() {
-  const { x, y } = getFreeNotePosition();
+async function changeLayer(noteId, direction) {
+  try {
+    await api(`${API}/${noteId}/layer`, "POST", { direction });
+    await loadNotes();
+  } catch (error) {
+    console.error("Nie udało się zmienić warstwy notatki:", error);
+  }
+}
 
-  notes.push({
-    id: String(nextNoteId++),
-    title: DEFAULT_TITLE,
-    content: "",
-    x,
-    y,
-    z_index: nextZIndex++,
-  });
+async function createNote() {
+  if (creatingNote) return;
+  creatingNote = true;
 
-  renderNotes();
-
-  const dialog = document.getElementById("noteManagerDialog");
-  if (dialog?.open) refreshNoteManager();
+  try {
+    const { x, y } = getFreeNotePosition();
+    await api(API, "POST", { title: DEFAULT_TITLE, x, y });
+    await loadNotes();
+  } catch (error) {
+    console.error("Nie udało się utworzyć notatki:", error);
+  } finally {
+    creatingNote = false;
+  }
 }
 
 document.getElementById("addNoteButton").addEventListener("click", createNote);
-
-document.getElementById("manageNotesButton").addEventListener("click", () => {
-  const dialog = document.getElementById("noteManagerDialog");
-  if (!dialog.open) dialog.showModal();
-  refreshNoteManager();
-});
+document
+  .getElementById("manageNotesButton")
+  .addEventListener("click", async () => {
+    const dialog = document.getElementById("noteManagerDialog");
+    if (!dialog.open) dialog.showModal();
+    await refreshNoteManager();
+  });
 
 document.getElementById("closeManagerButton").addEventListener("click", () => {
   document.getElementById("noteManagerDialog").close();
 });
 
+loadNotes();
+
 // Jeden handler na stałym kontenerze listy
 // Usuwanie po dokładnym ID notatki
+const deletingNoteIds = new Set();
+
 document
   .getElementById("noteManagerList")
-  .addEventListener("click", (event) => {
+  .addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-delete-note-id]");
     if (!button) return;
 
@@ -376,7 +409,7 @@ document
     event.stopPropagation();
 
     const noteId = button.dataset.deleteNoteId;
-    if (!noteId) return;
+    if (!noteId || deletingNoteIds.has(noteId)) return;
 
     const row = button.closest(".manager-note-row");
     const noteTitle =
@@ -390,22 +423,48 @@ document
       return;
     }
 
-    deleteNoteById(noteId);
-    renderNotes();
-    refreshNoteManager();
+    deletingNoteIds.add(noteId);
+    button.disabled = true;
+    button.textContent = "Usuwanie…";
+    if (row) row.classList.add("is-deleting");
+
+    try {
+      await deleteNoteById(noteId);
+
+      // Usuń wiersz po potwierdzeniu przez serwer
+      row?.remove();
+
+      // Odśwież tablicę, a potem listę na podstawie stanu serwera
+      await loadNotes();
+      await refreshNoteManager();
+    } catch (error) {
+      console.error(
+        `Nie udało się usunąć notatki ${noteId} (${noteTitle}):`,
+        error,
+      );
+      button.disabled = false;
+      button.dataset.confirmDelete = "";
+      button.textContent = "Ponów";
+      button.title = "Kliknij, aby ponowić usuwanie";
+      if (row) row.classList.remove("is-deleting");
+    } finally {
+      deletingNoteIds.delete(noteId);
+    }
   });
 
-function refreshNoteManager() {
+async function refreshNoteManager() {
   const list = document.getElementById("noteManagerList");
+  const items = await api(API);
+
   const fragment = document.createDocumentFragment();
 
-  if (!notes.length) {
+  if (!items.length) {
     const empty = document.createElement("p");
     empty.className = "manager-empty";
     empty.textContent = "Brak notatek.";
     fragment.appendChild(empty);
   } else {
-    for (const note of notes) {
+    for (const note of items) {
       const row = document.createElement("div");
       row.className = "manager-note-row";
       row.dataset.noteId = String(note.id);
@@ -423,7 +482,10 @@ function refreshNoteManager() {
       remove.className = "manager-delete-button";
       remove.dataset.deleteNoteId = String(note.id);
       remove.dataset.confirmDelete = "";
-      remove.textContent = "Usuń";
+      remove.textContent = deletingNoteIds.has(String(note.id))
+        ? "Usuwanie…"
+        : "Usuń";
+      remove.disabled = deletingNoteIds.has(String(note.id));
 
       row.append(label, id, remove);
       fragment.appendChild(row);
@@ -432,5 +494,3 @@ function refreshNoteManager() {
 
   list.replaceChildren(fragment);
 }
-
-renderNotes();
