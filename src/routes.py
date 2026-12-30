@@ -45,6 +45,13 @@ def parse_int(value, minimum):
     return value if value >= minimum else None
 
 
+def find_task(note, task_id):
+    return next(
+        (task for task in note.get("tasks", []) if task["id"] == str(task_id)),
+        None,
+    )
+
+
 # Endpoints
 
 @api.get("/notes")
@@ -177,18 +184,75 @@ def change_note_layer(note_id):
 
 
 @api.post("/notes/<note_id>/tasks")
+@serialized_mutation
 def add_task(note_id):
-    """Dodaje zadanie do notatki. Oczekiwane: 201 lub 404."""
-    return not_implemented()
+    """Dodaje zadanie do notatki. Body (opcjonalne): text. Oczekiwane: 201, 400 lub 404."""
+    notes = load_notes()
+    note = find_note(notes, note_id)
+    if note is None:
+        return jsonify({"error": "Note not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    text = data.get("text", "")
+    if not isinstance(text, str):
+        return jsonify({"error": "Field 'text' must be a string"}), 400
+
+    task = {"id": str(uuid.uuid4()), "text": text, "completed": False}
+
+    note.setdefault("tasks", []).append(task)
+    save_notes(notes)
+    return jsonify(task), 201
 
 
 @api.patch("/notes/<note_id>/tasks/<task_id>")
+@serialized_mutation
 def update_task(note_id, task_id):
-    """Edytuje zadanie. Oczekiwane: 200 lub 404."""
-    return not_implemented()
+    """Edytuje zadanie (text, completed). Oczekiwane: 200, 400 lub 404."""
+    notes = load_notes()
+    note = find_note(notes, note_id)
+    if note is None:
+        return jsonify({"error": "Note not found"}), 404
+
+    task = find_task(note, task_id)
+    if task is None:
+        return jsonify({"error": "Task not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    updates = {}
+
+    if "text" in data:
+        if not isinstance(data["text"], str):
+            return jsonify({"error": "Field 'text' must be a string"}), 400
+        updates["text"] = data["text"]
+
+    if "completed" in data:
+        if not isinstance(data["completed"], bool):
+            return jsonify({"error": "Field 'completed' must be a boolean"}), 400
+        updates["completed"] = data["completed"]
+
+    if not updates:
+        return jsonify(
+            {"error": "No editable fields provided (text, completed)"}
+        ), 400
+
+    task.update(updates)
+    save_notes(notes)
+    return jsonify(task), 200
 
 
 @api.delete("/notes/<note_id>/tasks/<task_id>")
+@serialized_mutation
 def delete_task(note_id, task_id):
     """Usuwa zadanie. Oczekiwane: 204 lub 404."""
-    return not_implemented()
+    notes = load_notes()
+    note = find_note(notes, note_id)
+    if note is None:
+        return jsonify({"error": "Note not found"}), 404
+
+    task = find_task(note, task_id)
+    if task is None:
+        return jsonify({"error": "Task not found"}), 404
+
+    note["tasks"].remove(task)
+    save_notes(notes)
+    return "", 204

@@ -159,19 +159,63 @@ button {
   -webkit-user-select: text;
 }
 
-.note-text {
-  display: block;
-  width: 100%;
-  min-height: 100px;
-  padding: 8px;
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #333;
+  flex-shrink: 0;
+}
+
+.task-text {
+  flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
-  resize: none;
+  background: transparent;
+  font-size: 14px;
+  font-family: inherit;
+  color: #333;
+}
+.task-text.completed {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.delete-task {
+  background: transparent;
+  color: #666;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 17px;
+}
+.delete-task:hover {
+  color: #c22;
+}
+
+.add-task {
+  margin-top: 16px;
+  width: 100%;
+  padding: 8px;
   background: rgba(255, 255, 255, 0.45);
   border-radius: 6px;
-  font-family: inherit;
-  font-size: 14px;
-  color: #333;
+  text-align: left;
+  color: #555;
+  font-size: 13px;
+}
+.add-task:hover {
+  background: rgba(255, 255, 255, 0.8);
 }
 
 .empty {
