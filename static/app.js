@@ -202,19 +202,96 @@ async function loadNotes() {
     titleRow.appendChild(title);
     card.appendChild(titleRow);
 
-    const text = document.createElement("textarea");
-    text.className = "note-text";
-    text.value = note.content || "";
-    text.placeholder = "Wpisz treść notatki...";
-    text.addEventListener("change", async () => {
-      try {
-        await api(`${API}/${note.id}`, "PATCH", { content: text.value });
-        note.content = text.value;
-      } catch (error) {
-        console.error("Nie udało się zapisać treści notatki:", error);
-      }
+    const taskList = document.createElement("div");
+    taskList.className = "task-list";
+
+    (note.tasks || []).forEach((task) => {
+      const row = document.createElement("div");
+      row.className = "task";
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = !!task.completed;
+      checkbox.setAttribute("aria-label", "Oznacz zadanie jako wykonane");
+
+      const taskText = document.createElement("input");
+      taskText.className = "task-text";
+      taskText.value = task.text || "";
+      taskText.placeholder = "Wpisz zadanie...";
+      taskText.classList.toggle("completed", !!task.completed);
+
+      checkbox.onchange = async () => {
+        const completed = checkbox.checked;
+        try {
+          await api(`${API}/${note.id}/tasks/${task.id}`, "PATCH", {
+            completed,
+          });
+          task.completed = completed;
+          taskText.classList.toggle("completed", completed);
+        } catch (error) {
+          console.error("Nie udało się zapisać statusu zadania:", error);
+          checkbox.checked = !completed;
+        }
+      };
+
+      taskText.addEventListener("change", async () => {
+        try {
+          await api(`${API}/${note.id}/tasks/${task.id}`, "PATCH", {
+            text: taskText.value,
+          });
+          task.text = taskText.value;
+        } catch (error) {
+          console.error("Nie udało się zapisać treści zadania:", error);
+          taskText.value = task.text || "";
+        }
+      });
+
+      const deleteTask = document.createElement("button");
+      deleteTask.type = "button";
+      deleteTask.className = "delete-task";
+      deleteTask.textContent = "×";
+      deleteTask.title = "Usuń zadanie";
+      deleteTask.setAttribute("aria-label", "Usuń zadanie");
+      deleteTask.addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        deleteTask.disabled = true;
+        try {
+          await api(`${API}/${note.id}/tasks/${task.id}`, "DELETE");
+          await loadNotes();
+        } catch (error) {
+          console.error("Nie udało się usunąć zadania:", error);
+          alert("Nie udało się usunąć zadania. Spróbuj ponownie.");
+          deleteTask.disabled = false;
+        }
+      });
+
+      row.append(checkbox, taskText, deleteTask);
+      taskList.appendChild(row);
     });
-    card.appendChild(text);
+
+    card.appendChild(taskList);
+
+    const addTask = document.createElement("button");
+    addTask.type = "button";
+    addTask.className = "add-task";
+    addTask.textContent = "+ Dodaj zadanie";
+    addTask.onclick = async () => {
+      try {
+        await api(`${API}/${note.id}/tasks`, "POST", { text: "" });
+        await loadNotes();
+
+        const refreshedCard = document.querySelector(
+          `[data-note-id="${note.id}"]`,
+        );
+        const inputs = refreshedCard?.querySelectorAll(".task-text");
+        if (inputs?.length) inputs[inputs.length - 1].focus();
+      } catch (error) {
+        console.error("Nie udało się dodać zadania:", error);
+      }
+    };
+    card.appendChild(addTask);
 
     // Interakcja z widoczną częścią notatki przenosi ją na wierzch i rozpoczyna przeciąganie.
     // Pola tekstowe i przyciski zachowują własne działanie.
